@@ -380,7 +380,8 @@
   .toast{
     background:var(--panel);border:1px solid var(--line);border-radius:12px;
     box-shadow:var(--shadow);padding:10px 14px;font-size:13px;
-    display:flex;align-items:center;gap:9px;
+    display:flex;align-items:center;gap:9px;flex-wrap:wrap;
+    pointer-events:auto;
     animation:rise .18s ease-out;
   }
   .toast b{font-weight:700}
@@ -1033,13 +1034,19 @@
     var body = buildBody(text);
 
     if (!state.token) {
-      // 토큰 없음 → 복사 + GitHub 새 탭
+      // 토큰 없음 → GitHub 새 탭을 먼저 열고(팝업 차단 방지) 내용을 복사
+      var tab = null;
+      try { tab = window.open(ISSUE_URL + "#new_comment_field", "_blank"); } catch (e) { tab = null; }
+      if (tab) { try { tab.opener = null; } catch (e) {} }
       copyText(body, true).then(function () {
         el.input.value = "";
         lsDel(K_DRAFT);
         autoGrow();
-        window.open(ISSUE_URL + "#new_comment_field", "_blank", "noopener");
-        toast("📋 메시지를 복사했어요. 열린 GitHub 탭의 댓글창에 <b>붙여넣기(Ctrl+V)</b> 후 <b>Comment</b>를 누르세요.", "ok");
+        if (tab) {
+          toast("📋 메시지를 복사했어요. 열린 GitHub 탭의 댓글창에 <b>붙여넣기(Ctrl+V)</b> 후 <b>Comment</b>를 누르세요.", "ok");
+        } else {
+          toast("📋 메시지를 복사했어요. 새 탭이 막혔으면 <a href=\"" + ISSUE_URL + "#new_comment_field\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub 댓글창 열기</a>를 눌러 붙여넣기(Ctrl+V) 후 <b>Comment</b>를 누르세요.", "err");
+        }
       });
       return;
     }
