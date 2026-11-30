@@ -945,7 +945,7 @@
           state.errors = 0;
           state.lastOk = new Date();
           state.lastSync = state.lastOk;
-          applyCadence(remaining, res.headers.get("x-ratelimit-reset"));
+          safeCadence(remaining, res.headers.get("x-ratelimit-reset"));
           return null;
         }
         if (res.status === 403 || res.status === 429) {
@@ -956,7 +956,7 @@
         if (!res.ok) throw { kind: "http", status: res.status };
         if (etag) state.etag = etag;
 
-        applyCadence(remaining, res.headers.get("x-ratelimit-reset"));
+        safeCadence(remaining, res.headers.get("x-ratelimit-reset"));
         return res.json();
       })
       .then(function (data) {
@@ -989,11 +989,27 @@
             toast("GitHub에 연결하지 못했습니다. 네트워크를 확인한 뒤 🔄 새로고침을 눌러 주세요.", "err");
           }
         }
+        if (!state.comments.length) renderLoadError(err);
       })
       .then(function () {
         state.loading = false;
         scheduleNext();
       });
+  }
+
+  function renderLoadError(err) {
+    var isRate = err && err.kind === "rate";
+    var when = hhmm(new Date(Date.now() + (state.interval || 60000)));
+    el.messages.innerHTML =
+      '<div class="empty">' +
+      '<span class="big">' + (isRate ? "⏳" : "🔌") + "</span>" +
+      "<b>" + (isRate ? "GitHub 무료 요청 한도를 다 썼습니다." : "대화를 불러오지 못했습니다.") + "</b><br>" +
+      (isRate
+        ? "토큰 없이 쓰는 공개 API는 IP당 시간당 60회뿐입니다.<br><b>" + when + "</b>부터 자동으로 다시 확인합니다.<br>" +
+          "바로 보고 싶으면 ⚙️ 설정에서 토큰을 넣어 주세요(한도가 크게 늘어납니다)."
+        : "네트워크를 확인하고 🔄 새로고침을 눌러 주세요.") +
+      "</div>";
+    el.msgCountChip.textContent = "대화 없음";
   }
 
   function applySync() {
@@ -1033,6 +1049,10 @@
       }
     }
     updateCadenceText();
+  }
+
+  function safeCadence(remaining, resetTs) {
+    try { applyCadence(remaining, resetTs); } catch (e) { /* 간격 계산이 실패해도 화면은 그린다 */ }
   }
 
   function updateCadenceText() {
