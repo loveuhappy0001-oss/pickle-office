@@ -517,7 +517,7 @@
     </section>
 
     <div class="office-foot">
-      5초마다 자동으로 새 대화를 확인합니다.<br>
+      <span id="cadence">자동 확인 간격 확인 중…</span><br>
       마지막 확인 <span id="lastSync">—</span>
     </div>
   </aside>
@@ -632,7 +632,8 @@
   var REPO  = "pickle-office";
   var ISSUE = 1;
   var ME    = "loveuhappy0001-oss";      // 이 계정의 코멘트는 내 말풍선으로
-  var POLL_MS = 5000;
+  var POLL_MS = 5000;          // 토큰이 있을 때(실시간)
+  var POLL_SLOW = 30000;       // 토큰이 없을 때 — GitHub 공개 API는 IP당 시간당 60회뿐
   var API   = "https://api.github.com/repos/" + OWNER + "/" + REPO + "/issues/" + ISSUE + "/comments";
   var ISSUE_URL = "https://github.com/" + OWNER + "/" + REPO + "/issues/" + ISSUE;
   var PAGES_URL = "https://" + OWNER + ".github.io/" + REPO + "/";
@@ -944,26 +945,18 @@
           state.errors = 0;
           state.lastOk = new Date();
           state.lastSync = state.lastOk;
-          setBadge("ok", "연결됨");
-          if (remaining !== null && +remaining <= 3) {
-            state.interval = 60000;
-            setBadge("warn", "연결됨 · 한도 임박");
-          }
+          applyCadence(remaining, res.headers.get("x-ratelimit-reset"));
           return null;
         }
         if (res.status === 403 || res.status === 429) {
           var reset = res.headers.get("x-ratelimit-reset");
-          var mins = reset ? Math.max(1, Math.round((+reset * 1000 - Date.now()) / 60000)) : null;
-          throw { kind: "rate", mins: mins };
+          var waitMs = reset ? Math.max(60000, (+reset * 1000) - Date.now() + 3000) : 600000;
+          throw { kind: "rate", waitMs: waitMs };
         }
         if (!res.ok) throw { kind: "http", status: res.status };
         if (etag) state.etag = etag;
 
-        if (remaining !== null && +remaining <= 3 && !state.token) {
-          state.interval = 60000;
-        } else if (state.token || +remaining > 10) {
-          state.interval = POLL_MS;
-        }
+        applyCadence(remaining, res.headers.get("x-ratelimit-reset"));
         return res.json();
       })
       .then(function (data) {
@@ -973,7 +966,6 @@
         state.errors = 0;
         state.lastOk = new Date();
         state.lastSync = state.lastOk;
-        setBadge("ok", "연결됨");
         renderRooms();
         renderMessages(before > 0 && data.length > before);
         applySync();
@@ -985,9 +977,10 @@
       .catch(function (err) {
         state.errors++;
         if (err && err.kind === "rate") {
-          state.interval = 60000;
-          setBadge("warn", err.mins ? "한도 초과 · " + err.mins + "분 뒤 재시도" : "한도 초과");
-          if (!opts.silent) toast("GitHub 요청 한도를 넘었습니다. " + (err.mins ? err.mins + "분 뒤" : "잠시 뒤") + " 자동으로 다시 시도합니다.<br>설정에서 토큰을 넣으면 한도가 크게 늘어납니다.", "err");
+          state.interval = err.waitMs || 600000;
+          setBadge("warn", "한도 초과 · " + hhmm(new Date(Date.now() + state.interval)) + " 이후 재개");
+          updateCadenceText();
+          if (!opts.silent) toast("GitHub 요청 한도를 넘었습니다. " + hhmm(new Date(Date.now() + state.interval)) + "부터 자동으로 다시 확인합니다.<br>지금 보려면 🔄 새로고침을 누르세요. ⚙️ 설정에서 토큰을 넣으면 한도가 크게 늘어납니다.", "err");
         } else if (err && err.kind === "http" && err.status === 404) {
           setBadge("err", "이슈를 찾을 수 없음");
         } else {
@@ -1007,10 +1000,55 @@
     if (state.lastSync) el.lastSync.textContent = hhmm(state.lastSync);
   }
 
+  // 토큰 유무·남은 한도에 따라 자동 확인 간격을 정한다
+  function baseInterval() {
+    return (state.token && !state.authBroken) ? POLL_MS : POLL_SLOW;
+  }
+
+  function applyCadence(remaining, resetTs) {
+    var base = baseInterval();
+
+    if (state.token && !state.authBroken) {
+      // 토큰이 있으면 5초 실시간, 한도가 줄면 잠시 늦춘다
+      state.interval = (remaining !== null && +remaining <= 5) ? Math.max(base, 60000) : base;
+      setBadge("ok", "연결됨");
+      updateCadenceText();
+      return;
+    }
+
+    // 토큰 없음: IP당 시간당 60회를 남은 시간에 나누어 쓴다
+    if (remaining === null || remaining === undefined) {
+      state.interval = base;
+      setBadge("ok", "연결됨");
+    } else {
+      var left = Math.max(0, +remaining);
+      var secsToReset = resetTs ? Math.max(0, +resetTs - Math.floor(Date.now() / 1000)) : 3600;
+      if (left <= 3) {
+        state.interval = Math.max(60000, secsToReset * 1000 + 3000);
+        setBadge("warn", "한도 임박 · " + (secsToReset > 90 ? Math.round(secsToReset / 60) + "분" : Math.max(1, secsToReset) + "초") + " 뒤 재개");
+      } else {
+        var per = Math.round((secsToReset * 1000) / (left - 1));
+        state.interval = Math.min(Math.max(per, POLL_MS), 120000);
+        setBadge("ok", "연결됨");
+      }
+    }
+    updateCadenceText();
+  }
+
+  function updateCadenceText() {
+    var node = $("cadence");
+    if (!node) return;
+    var secs = Math.round((state.interval || baseInterval()) / 1000);
+    if (state.token && !state.authBroken) {
+      node.textContent = "토큰 연결 · " + secs + "초마다 자동 확인";
+    } else {
+      node.textContent = "토큰 없음 · " + secs + "초마다 자동 확인 (토큰을 넣으면 5초)";
+    }
+  }
   function scheduleNext() {
     clearTimeout(state.pollTimer);
-    var delay = state.interval || POLL_MS;
-    if (state.errors > 2) delay = Math.min(delay * 2, 60000);
+    var delay = state.interval || baseInterval();
+    if (state.errors > 2) delay = Math.min(delay * 2, 180000);
     state.pollTimer = setTimeout(function () {
       if (document.hidden) { scheduleNext(); return; }
       fetchComments({ silent: true });
@@ -1228,6 +1266,8 @@
       el.modeChip.setAttribute("data-mode", "none");
       el.modeText.textContent = "토큰 없음 · 새 탭으로 전송";
     }
+    state.interval = baseInterval();
+    updateCadenceText();
   }
 
   function openSettings() {
