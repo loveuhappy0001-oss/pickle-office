@@ -648,6 +648,7 @@
 
   var state = {
     token: "",
+    authBroken: false,
     room: "main",
     comments: [],
     etag: null,
@@ -899,17 +900,41 @@
   }
 
   // ── 불러오기 ───────────────────────────────────────────
+  var tokenWarned = false;
+
+  function headersFor(auth) {
+    var headers = { "Accept": "application/vnd.github+json" };
+    if (auth && state.token && !state.authBroken) headers["Authorization"] = "Bearer " + state.token;
+    if (state.etag) headers["If-None-Match"] = state.etag;
+    return headers;
+  }
+
+  function requestComments(opts) {
+    return fetch(API + "?per_page=100&page=1", { headers: headersFor(true), cache: "no-store" })
+      .then(function (res) {
+        if (res.status === 401 && !opts.retried) {
+          // 토큰이 만료·무효 → 읽기는 공개 모드로 되돌려 계속 보여 준다
+          opts.retried = true;
+          state.authBroken = true;
+          state.etag = null;
+          updateMode();
+          if (!tokenWarned) {
+            tokenWarned = true;
+            toast("🔑 토큰이 유효하지 않아 <b>읽기 전용</b>으로 전환했습니다. ⚙️ 설정에서 토큰을 확인해 주세요.", "err");
+          }
+          return requestComments(opts);
+        }
+        return res;
+      });
+  }
+
   function fetchComments(opts) {
     opts = opts || {};
     if (state.loading) return Promise.resolve();
     state.loading = true;
     if (!opts.silent) setBadge("busy", "확인 중…");
 
-    var headers = { "Accept": "application/vnd.github+json" };
-    if (state.token) headers["Authorization"] = "Bearer " + state.token;
-    if (state.etag) headers["If-None-Match"] = state.etag;
-
-    return fetch(API + "?per_page=100&page=1", { headers: headers, cache: "no-store" })
+    return requestComments(opts)
       .then(function (res) {
         var remaining = res.headers.get("x-ratelimit-remaining");
         var etag = res.headers.get("etag");
@@ -1051,6 +1076,8 @@
       })
       .catch(function (err) {
         if (err && err.kind === "auth") {
+          state.authBroken = true;
+          updateMode();
           toast("토큰이 유효하지 않습니다. ⚙️ 설정에서 다시 넣어 주세요.", "err");
           openSettings();
         } else if (err && err.kind === "forbidden") {
@@ -1184,7 +1211,10 @@
 
   // ── 토큰/설정 ──────────────────────────────────────────
   function updateMode() {
-    if (state.token) {
+    if (state.authBroken) {
+      el.modeChip.setAttribute("data-mode", "none");
+      el.modeText.textContent = "토큰 무효 · 읽기 전용 (⚙️ 설정에서 확인)";
+    } else if (state.token) {
       el.modeChip.setAttribute("data-mode", "token");
       el.modeText.textContent = "토큰 연결됨 · 바로 전송";
     } else {
@@ -1211,6 +1241,8 @@
     state.token = v;
     lsSet(K_TOKEN, v);
     state.etag = null;
+    state.authBroken = false;
+    tokenWarned = false;
     updateMode();
     closeSettings();
     toast("🔑 토큰을 저장했습니다. 이제 페이지에서 바로 전송됩니다.", "ok");
@@ -1222,6 +1254,8 @@
     lsDel(K_TOKEN);
     el.tokenInput.value = "";
     state.etag = null;
+    state.authBroken = false;
+    tokenWarned = false;
     updateMode();
     closeSettings();
     toast("토큰을 지웠습니다. 이제 새 탭 방식으로 보냅니다.");
