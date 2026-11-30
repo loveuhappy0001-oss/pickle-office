@@ -476,7 +476,7 @@
   <span class="badge" id="connBadge" data-state="busy" title="GitHub Issue #1 연결 상태">
     <span class="dot"></span><span id="connText">연결 확인 중…</span>
   </span>
-  <button class="btn icon" id="refreshBtn" title="새로고침 (R)" aria-label="새로고침">🔄</button>
+  <button class="btn icon" id="refreshBtn" title="새로고침 (Shift+R)" aria-label="새로고침">🔄</button>
   <button class="btn icon" id="themeBtn" title="라이트/다크 전환" aria-label="테마 전환">🌙</button>
   <button class="btn" id="settingsBtn" title="설정 (토큰 연결)">
     ⚙️ <span class="lbltxt">설정</span>
@@ -1357,8 +1357,8 @@
       closeSuggest();
     }
     var typing = /^(INPUT|TEXTAREA)$/.test((document.activeElement && document.activeElement.tagName) || "");
-    if (e.key.toLowerCase() === "r" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      // r 키 단독 = 새로고침 (입력 중이 아닐 때)
+    if (e.key.toLowerCase() === "r" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && e.shiftKey) {
+      // Shift+R = 새로고침 (입력 중이 아닐 때)
       state.etag = null;
       fetchComments({ silent: false });
     }
