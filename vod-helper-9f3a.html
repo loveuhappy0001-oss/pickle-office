@@ -11,7 +11,7 @@
 <pre id="log">loading</pre>
 <video id="v" controls muted playsinline style="width:240px"></video>
 <br>
-<a id="a" href="#">DL</a>
+<a id="a" href="#">DL</a> <a id="lnk" href="#" target="_blank">OPEN</a>
 <script>
 const P = new URLSearchParams(location.search);
 const log = (s) => { const e = document.getElementById('log'); e.textContent += '\n' + s; };
@@ -19,6 +19,7 @@ log('start ' + location.href.slice(0, 120));
 const U = P.get('u') || '';
 log('u len ' + U.length);
 const v = document.getElementById('v');
+if (U) document.getElementById('lnk').href = U;
 if (U) v.src = U;
 v.addEventListener('loadedmetadata', () => log('META dur=' + v.duration + ' ' + v.videoWidth + 'x' + v.videoHeight));
 v.addEventListener('error', () => log('VERR ' + (v.error && v.error.code) + ' ' + (v.error && v.error.message)));
