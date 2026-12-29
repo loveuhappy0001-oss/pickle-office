@@ -22,11 +22,14 @@ const v = document.getElementById('v');
 if (U) v.src = U;
 v.addEventListener('loadedmetadata', () => log('META dur=' + v.duration + ' ' + v.videoWidth + 'x' + v.videoHeight));
 v.addEventListener('error', () => log('VERR ' + (v.error && v.error.code) + ' ' + (v.error && v.error.message)));
-if (U) fetch(U, { headers: { Range: 'bytes=0-1023' } }).then(async (r) => {
-  log('PROBE status=' + r.status + ' type=' + r.type + ' CR=' + r.headers.get('content-range') + ' CL=' + r.headers.get('content-length'));
-  const b = await r.arrayBuffer();
-  log('PROBE bytes=' + b.byteLength);
-}).catch((e) => log('PROBE ERR ' + e));
+if (U) (async () => {
+  try { const r = await fetch(U); log('SIMPLE status=' + r.status + ' type=' + r.type + ' CL=' + r.headers.get('content-length') + ' ACAO=' + r.headers.get('access-control-allow-origin')); }
+  catch (e) { log('SIMPLE ERR ' + e); }
+  try { const r = await fetch(U, { mode: 'no-cors' }); log('NOCORS type=' + r.type + ' status=' + r.status); }
+  catch (e) { log('NOCORS ERR ' + e); }
+  try { const r = await fetch(U, { headers: { Range: 'bytes=0-1023' } }); log('RANGE status=' + r.status); }
+  catch (e) { log('RANGE ERR ' + e); }
+})();
 
 async function full() {
   log('FULL start');
@@ -46,7 +49,7 @@ async function full() {
     log('BLOB ' + blob.size);
     const url = URL.createObjectURL(blob);
     const a = document.getElementById('a');
-    a.href = url; a.download = 'lecture.mp4'; a.textContent = 'DL ' + blob.size;
+    a.href = url; a.download = 'lecture_261118_src.mp4'; a.textContent = 'DL ' + blob.size;
     log('READY');
     if (P.get('go') === '1') { a.click(); log('clicked'); }
   } catch (e) { log('FULL ERR ' + e); }
