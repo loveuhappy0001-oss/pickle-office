@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<title>vod helper</title>
+<style>body{font-family:monospace}pre{white-space:pre-wrap;font-size:12px}</style>
+</head>
+<body>
+<h3>vod helper</h3>
+<pre id="log">loading</pre>
+<video id="v" controls muted playsinline style="width:240px"></video>
+<br>
+<a id="a" href="#">DL</a>
+<script>
+const P = new URLSearchParams(location.search);
+const log = (s) => { const e = document.getElementById('log'); e.textContent += '\n' + s; };
+log('start ' + location.href.slice(0, 120));
+const U = P.get('u') || '';
+log('u len ' + U.length);
+const v = document.getElementById('v');
+if (U) v.src = U;
+v.addEventListener('loadedmetadata', () => log('META dur=' + v.duration + ' ' + v.videoWidth + 'x' + v.videoHeight));
+v.addEventListener('error', () => log('VERR ' + (v.error && v.error.code) + ' ' + (v.error && v.error.message)));
+if (U) fetch(U, { headers: { Range: 'bytes=0-1023' } }).then(async (r) => {
+  log('PROBE status=' + r.status + ' type=' + r.type + ' CR=' + r.headers.get('content-range') + ' CL=' + r.headers.get('content-length'));
+  const b = await r.arrayBuffer();
+  log('PROBE bytes=' + b.byteLength);
+}).catch((e) => log('PROBE ERR ' + e));
+
+async function full() {
+  log('FULL start');
+  try {
+    const r = await fetch(U);
+    log('FULL status=' + r.status + ' CL=' + r.headers.get('content-length'));
+    const reader = r.body.getReader();
+    const chunks = [];
+    let got = 0, last = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value); got += value.length;
+      if (got - last > 5000000) { last = got; log('got ' + got); }
+    }
+    const blob = new Blob(chunks, { type: 'video/mp4' });
+    log('BLOB ' + blob.size);
+    const url = URL.createObjectURL(blob);
+    const a = document.getElementById('a');
+    a.href = url; a.download = 'lecture.mp4'; a.textContent = 'DL ' + blob.size;
+    log('READY');
+    if (P.get('go') === '1') { a.click(); log('clicked'); }
+  } catch (e) { log('FULL ERR ' + e); }
+}
+if (P.get('go') === '1' && U) full();
+</script>
+</body>
+</html>
